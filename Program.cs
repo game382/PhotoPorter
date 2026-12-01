@@ -202,23 +202,63 @@ class MainForm : Form
         try { d.Dispose(); } catch { }
     }
 
-    List<PhoneFile> Scan(MediaDevice dev, CancellationToken token)
+    // Every folder on the phone. Retries a folder that errors instead of skipping it.
+    List<string> ListFolders(MediaDevice dev, CancellationToken token)
     {
-        var list = new List<PhoneFile>();
+        var all = new List<string>();
         var stack = new Stack<string>();
         foreach (var r in dev.GetDirectories(@"\")) stack.Push(r);
         while (stack.Count > 0)
         {
             token.ThrowIfCancellationRequested();
             string dir = stack.Pop();
-            Status("Scanning " + dir);
-            string[] subs = Array.Empty<string>(), files = Array.Empty<string>();
+            all.Add(dir);
+            string[] subs = null;
             for (int attempt = 0; ; attempt++)
             {
-                try { subs = dev.GetDirectories(dir); files = dev.GetFiles(dir); break; }
-                catch when (attempt < 3) { Thread.Sleep(1000); }
+                try { subs = dev.GetDirectories(dir); break; }
+                catch when (attempt < 5) { Thread.Sleep(2000); }
             }
             foreach (var s in subs) stack.Push(s);
+        }
+        return all;
+    }
+
+    // The iPhone builds its folder list slowly after it is plugged in or unlocked: Windows first sees only a few
+    // folders and more appear over the next minutes. Keep listing until the list stops growing.
+    List<string> StableFolders(MediaDevice dev, CancellationToken token)
+    {
+        var folders = ListFolders(dev, token);
+        int stableRounds = 0;
+        var sw = Stopwatch.StartNew();
+        while (stableRounds < 3 && sw.Elapsed.TotalMinutes < 5)
+        {
+            Status($"Waiting for the phone to list all folders... {folders.Count} so far (keep it unlocked)");
+            token.WaitHandle.WaitOne(5000);
+            token.ThrowIfCancellationRequested();
+            var again = ListFolders(dev, token);
+            if (again.Count > folders.Count) { folders = again; stableRounds = 0; }
+            else stableRounds++;
+        }
+        return folders;
+    }
+
+    List<PhoneFile> Scan(MediaDevice dev, CancellationToken token)
+    {
+        var list = new List<PhoneFile>();
+        var folders = StableFolders(dev, token);
+        Log($"The phone shows {folders.Count} folders.");
+        foreach (var dir in folders)
+        {
+            token.ThrowIfCancellationRequested();
+            Status("Scanning " + dir);
+            string[] files = null;
+            for (int attempt = 0; ; attempt++)
+            {
+                try { files = dev.GetFiles(dir); break; }
+                catch when (attempt < 5) { Thread.Sleep(2000); }
+            }
+            if (files.Length > 0) Log($"  {dir}: {files.Length} files");
             foreach (var f in files)
             {
                 long size = -1;
@@ -249,6 +289,17 @@ class MainForm : Form
         MediaDevice dev = ConnectPhone(token);
         if (dev == null) return;
 
+        int doneCount = 0, failed = 0;
+        var overallWatch = Stopwatch.StartNew();
+        var gaveUp = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (int pass = 1; pass <= 20 && !token.IsCancellationRequested; pass++)
+        {
+        if (pass > 1)
+        {
+            Status("Checking the phone again for folders it had not shown yet...");
+            token.WaitHandle.WaitOne(10000);
+            if (token.IsCancellationRequested) break;
+        }
         List<PhoneFile> files = null;
         while (files == null)
         {
@@ -282,14 +333,13 @@ class MainForm : Form
             string target = TargetPath(f);
             bool done = File.Exists(target) && (f.Size < 0 || new FileInfo(target).Length == f.Size);
             if (!done && skipAny && f.Size >= 0 && existing.Contains(f.Name + "|" + f.Size)) done = true;
-            if (!done) todo.Add(f);
+            if (!done && !gaveUp.Contains(f.Path)) todo.Add(f);
         }
         long totalBytes = todo.Sum(f => Math.Max(0, f.Size));
         Log($"{files.Count - todo.Count} already copied, {todo.Count} to copy ({Fmt(totalBytes)}).");
+        if (todo.Count == 0) break;   // a full check of the phone found nothing new: finished
 
         long doneBytes = 0;
-        int doneCount = 0, failed = 0;
-        var overallWatch = Stopwatch.StartNew();
         // rolling speed for estimates
         var speedSamples = new Queue<(double t, long b)>();
 
@@ -345,12 +395,15 @@ class MainForm : Form
                     {
                         Log($"Giving up on {f.Folder}\\{f.Name} after 5 tries; will be retried next time you press Start.");
                         failed++;
+                        gaveUp.Add(f.Path);
                         doneBytes += Math.Max(0, f.Size);
                         break;
                     }
                 }
             }
         }
+        if (dev == null) return;
+        }   // next pass: look at the phone again
 
         SafeDisconnect(dev);
         if (token.IsCancellationRequested)

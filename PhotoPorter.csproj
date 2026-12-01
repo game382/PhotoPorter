@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
@@ -6,7 +6,7 @@
     <Nullable>disable</Nullable>
     <AssemblyName>PhotoPorter</AssemblyName>
     <ApplicationIcon>PhotoPorter.ico</ApplicationIcon>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>
@@ -18,3 +18,4 @@
     <EmbeddedResource Include="PhotoPorter.ico" LogicalName="PhotoPorter.ico" />
   </ItemGroup>
 </Project>
+

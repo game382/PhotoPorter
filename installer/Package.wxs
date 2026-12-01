@@ -1,5 +1,5 @@
 ﻿<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <Package Name="PhotoPorter" Manufacturer="PhotoPorter" Version="1.1.0"
+  <Package Name="PhotoPorter" Manufacturer="PhotoPorter" Version="1.2.0"
            UpgradeCode="6F1C2B7E-3D4A-4E5B-9C8D-1A2B3C4D5E6F" Scope="perUser">
     <MajorUpgrade DowngradeErrorMessage="A newer PhotoPorter is already installed." />
     <MediaTemplate EmbedCab="yes" />
@@ -36,5 +36,6 @@
     </Feature>
   </Package>
 </Wix>
+
 
 
